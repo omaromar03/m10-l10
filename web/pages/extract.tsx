@@ -1,27 +1,84 @@
 import { useState } from "react";
-
-// TODO: import { ExtractResponse } from "../lib/types" once you declare it.
+import type { ExtractResponse } from "../lib/types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+function formatDetail(detail: unknown): string {
+  if (typeof detail === "string") return detail;
+  return JSON.stringify(detail);
+}
+
 export default function ExtractPage() {
   const [text, setText] = useState("");
-  // TODO: track the result as ExtractResponse | null and an error state.
+  const [result, setResult] = useState<ExtractResponse | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
   async function submit() {
-    // TODO:
-    // 1. POST to `${API_URL}/extract` with JSON body { text }.
-    // 2. Handle 422 (validation) and 503 (backend not ready) distinctly.
-    // 3. Parse the response and put it on state.
+    setLoading(true);
+    setError("");
+    setResult(null);
+
+    try {
+      const response = await fetch(`${API_URL}/extract`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+
+      if (response.status === 503) {
+        setError("The backend is starting up - please try again in a moment.");
+        return;
+      }
+
+      const body = await response.json();
+      if (!response.ok) {
+        setError(formatDetail(body.detail));
+        return;
+      }
+
+      setResult(body);
+    } catch {
+      setError("Could not reach the backend.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
     <main>
-      <h1>Extract — Named Entity Recognition</h1>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} />
-      <button onClick={submit} disabled={!text}>Extract</button>
-      {/* TODO: render entity spans with `data-testid="entity-span"` so
-                Playwright can find them. */}
+      <h1>Extract - Named Entity Recognition</h1>
+      <textarea
+        rows={8}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        placeholder="Paste recipe text..."
+      />
+      <button onClick={submit} disabled={!text || loading}>
+        {loading ? "Extracting..." : "Extract"}
+      </button>
+
+      {error && <p role="alert">{error}</p>}
+
+      {result && (
+        <section>
+          <h2>Entities</h2>
+          {result.entities.length === 0 ? (
+            <p>No entities found.</p>
+          ) : (
+            <ul>
+              {result.entities.map((entity) => (
+                <li key={`${entity.start}-${entity.end}-${entity.label}`}>
+                  <span className="entity-span" data-testid="entity-span">
+                    {entity.text}
+                  </span>{" "}
+                  <strong>{entity.label}</strong> {entity.start}-{entity.end}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
     </main>
   );
 }
